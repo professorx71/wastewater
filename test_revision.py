@@ -38,7 +38,7 @@ class RevisionTests(unittest.TestCase):
 
     def test_mapping_and_summary(self):
         s=web.summary()
-        assert s['revision']=='1.2.76'
+        assert s['revision']=='1.2.77'
         tags={r['name']:r for r in s['tags']}
         self.assertAlmostEqual(tags['FLOW_RATE']['value'],0.030656*3.78541,places=6)
         self.assertEqual(tags['pH_Reading']['status'],'current')
@@ -1010,13 +1010,13 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/export','admin','admin-pass',query='tag=consumption&year=1999')[0],400)
         with web.appdb() as db:   # prices: validated, unknown products refused
             cfg=web.settings(db);items=cfg['chemical_products']
-            self.assertEqual(web.products(cfg)['caustic']['price'],500.0)   # price saved before 1.2.76 carried over
+            self.assertEqual(web.products(cfg)['caustic']['price'],500.0)   # price saved before 1.2.77 carried over
             bad=lambda **kw:[dict(items[0],**kw)]+items[1:]
             for b in (bad(prices=[{'from':'2026-01-01','price':-1}]),bad(prices=[{'from':'not a date','price':5}]),
                       bad(prices=[{'from':'2026-01-01','price':5},{'from':'2026-01-01','price':6}]),bad(container_l=0),bad(name=''),bad(key='Bad Key'),bad(tag='FLOW_RATE'),bad(lead_days=1.5),
                       bad(tag='Floc_Pump_Rate'),[]):   # Floc_Pump_Rate already measures the flocculant
                 with self.assertRaises(ValueError):web.val_settings({'chemical_products':b},cfg)
-            # an old page sending the pre-1.2.76 keys is not refused (they are ignored)
+            # an old page sending the pre-1.2.77 keys is not refused (they are ignored)
             web.val_settings({'chemical_prices':{'floc':42.5},'stock_low_coag_l':3},cfg)
             # caustic has tank counts: it cannot be deleted, only taken out of use; sa93 has entries too
             with self.assertRaises(ValueError):web.val_settings({'chemical_products':items[1:]},cfg,{'caustic'})
@@ -1082,6 +1082,23 @@ class RevisionTests(unittest.TestCase):
         self.assertIn('name="Summary"',book);self.assertIn('name="Total_Flow_Li"',book);self.assertNotIn('name="FLOW_RATE"',book)
         (qname,_),=subjects['Wastewater Quarterly Report 2026 Q3 (Jul-Sep)']
         self.assertEqual(qname,'wastewater-report-all-2026-07-01-to-2026-09-30.xlsx')
+
+    def test_daily_email_has_spreadsheet_and_no_alarm_list(self):
+        now=datetime(2026,11,28,8,0,tzinfo=web.ZoneInfo('America/Vancouver'))
+        with web.appdb() as db:
+            db.execute("INSERT INTO events(stamp,kind,detail,state) VALUES ('2026-11-27T20:00:00Z','EQ level high','EQ tank level 9 ft','closed')")
+            cfg=web.settings(db)
+        key,subject,body,build=web.report_job('daily',now,cfg)
+        self.assertEqual((key,subject),('daily:2026-11-28','Wastewater Daily Report 2026-11-28'))
+        self.assertIn('Alarms yesterday: 1 (listed in the Alarm History sheet',body)
+        self.assertNotIn('EQ tank level 9 ft',body);self.assertNotIn('Alarms in this period',body)
+        (name,data),=web.attachments(build)
+        self.assertEqual(name,'wastewater-daily-report-2026-11-27.xlsx')
+        import zipfile
+        z=zipfile.ZipFile(io.BytesIO(data));book=z.read('xl/workbook.xml').decode()
+        for sheet in ('Daily Report','Alarm History','Discharge Compliance','Chemical Cost'):self.assertIn(f'name="{sheet}"',book)
+        cells=' '.join(z.read(n).decode('utf-8') for n in z.namelist() if n.startswith('xl/'))
+        self.assertIn('EQ tank level 9 ft',cells);self.assertIn('Discharge compliance',cells)
 
     def test_nightly_backup_keeps_newest(self):
         dest=Path(self.tmp.name)/'backups'

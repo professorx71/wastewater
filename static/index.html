@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>EffluentIQ — Rev 1.2.76</title><link rel="icon" type="image/svg+xml" href="/logo-effluentiq-mark.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<title>EffluentIQ — Rev 1.2.77</title><link rel="icon" type="image/svg+xml" href="/logo-effluentiq-mark.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body data-view="overview">
 <header class="topbar"><div class="brand"><h1><img class="logo" src="/logo-effluentiq.svg" alt="EffluentIQ — Industrial Wastewater Monitoring &amp; Reporting" width="700" height="124"></h1></div>
 <nav aria-label="Dashboard navigation"><button class="selected" data-view="overview">Overview</button><button data-view="trends">Trends</button><button data-view="events">Alarms</button><button data-view="audit" hidden>Audit</button><button data-view="reports">Reports</button><button data-view="settings" hidden>Settings</button><button data-view="help">Help</button></nav>
-<div class="account"><b id="role">Checking…</b><small>Rev 1.2.76</small><button id="switchUser" type="button">Switch user</button></div></header>
+<div class="account"><b id="role">Checking…</b><small>Rev 1.2.77</small><button id="switchUser" type="button">Switch user</button></div></header>
 <main><div id="banner" class="banner" role="status" aria-live="polite">Connecting to stored wastewater API readings…</div><div id="alarmRibbon" class="sludge-ribbon" role="alert" hidden></div><div id="shelfNote" class="shelf-note" hidden></div>
 <section id="overview" class="view">
   <div id="cards" class="cards" aria-label="Live wastewater readings"></div>
@@ -113,6 +113,7 @@
 
 <div class="panel" id="help-new"><h3>What's new — November 2026</h3>
 <ul>
+<li><b>Daily report as a spreadsheet</b> (28 Nov 2026): the daily report email no longer lists every alarm — it gives the number, and attaches the whole report as an Excel spreadsheet with Daily Report, Alarm History, Discharge Compliance and Chemical Cost sheets.</li>
 <li><b>Scheduled reports are not lost</b> (28 Nov 2026): if the daily, weekly, monthly or quarterly report cannot go out at its set time (the server was restarting or being updated, or the email server failed), it is sent as soon as possible, up to 6 hours later. A report is never sent twice, and after 3 failed attempts it stops trying; failures show in the Audit log.</li>
 <li><b>Follow-up alarm emails show the latest reading</b> (27 Nov 2026): a "still active" follow-up (and an escalation) now shows the reading and limits as they are now, so a limit you change while an alarm is on — for example the allowed flow swing — appears in the next follow-up. The first email and the Events history keep the reading from when the alarm started.</li>
 <li><b>Hide and show boxes</b> (27 Nov 2026): click a box's title to fold it away, use Hide all / Show all at the top of each page, and open long explanations with <b>Show notes</b>. Saves space; remembered on this computer.</li>
@@ -284,7 +285,7 @@
 <li><b>Alarm email:</b> one email when an alarm comes on, and one when it clears (if the first was sent). Sent only within the alarm notification schedule and not for shelved alarms.</li>
 <li><b>"Still active" follow-ups for every alarm:</b> while an alarm stays on, another email and text says how long it has been active, counted from when the alarm started — for example "Wastewater pH HIGH alarm — still active 30 min" or "Emergency Stop Activated — still active 1 h". With the default of 30 minutes they come at 30 min and 1 h, then every hour (2 h, 3 h …) until the alarm clears. Set the interval, or 0 to turn follow-ups off, in <b>Settings → Alarm notification schedule</b>. Warnings (pH trending, pump not dosing) and low stock / ORDER NOW get one email only. The recovery email says how long the alarm lasted.</li>
 <li><b>Text message:</b> a short text for each new alarm and each "still active" follow-up to the phone addresses in Settings (if turned on), with the reading — for example "Wastewater pH LOW alarm — still active 30 min. pH now 5.42, low limit 5.80. At Nov 22 17:19." It is sent without a subject line, so the phone shows the alarm once instead of "Subj: …" followed by the same words.</li>
-<li><b>Daily report:</b> the previous day's readings, a discharge compliance line, the <b>chemical cost per m³</b> (once prices are entered) and the list of alarms.</li>
+<li><b>Daily report:</b> the previous day's readings, a discharge compliance line, the <b>chemical cost per m³</b> (once prices are entered) and the number of alarms. The whole report comes as an attached <b>spreadsheet</b> (Daily Report, Alarm History, Discharge Compliance and Chemical Cost sheets); the alarm list is in the spreadsheet, not in the email.</li>
 <li><b>Monthly</b> report (with the month's chemical cost per m³) and <b>quarterly</b> report, each with an Excel attachment.</li>
 <li><b>Senders:</b> the daily, monthly and quarterly reports come from <b>EffluentIQ Report &lt;reports@octaveworks.com&gt;</b>. Alarm and recovery emails, "still active" follow-ups, text messages, calibration reminders and low stock / ORDER NOW come from <b>EffluentIQ Alerts &lt;alarm@octaveworks.com&gt;</b>. The name shown (EffluentIQ Alerts) can be changed in <b>Settings → Alarm notifications → Sender name</b>; the box above it shows both senders and the mail server.</li>
 <li><b>Email alerts OFF</b> stops the alarm and recovery emails only; reports, calibration reminders and texts keep their own switches. <b>Text message alerts</b> work even when email alerts are OFF.</li>
@@ -347,5 +348,5 @@
 <label><span>Password for <b id="pwUser"></b></span><input type="password" id="pwInput" autocomplete="current-password" maxlength="256"></label>
 <p class="pw-note">Removing a record needs your password, so nothing is deleted by accident. It is recorded in the Audit log.</p>
 <div class="pw-buttons"><button type="button" id="pwCancel">Cancel</button><button type="submit" id="pwOk" class="danger">Remove</button></div></form></dialog>
-<footer>EffluentIQ™ Rev 1.2.76 · Industrial Wastewater Monitoring &amp; Reporting · EffluentIQ is a trademark of Octave Works Engineering</footer>
+<footer>EffluentIQ™ Rev 1.2.77 · Industrial Wastewater Monitoring &amp; Reporting · EffluentIQ is a trademark of Octave Works Engineering</footer>
 </main></body></html>
