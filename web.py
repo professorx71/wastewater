@@ -111,7 +111,7 @@ def summary():
                 if name in DOSING_RUN_TAGS:
                     item.update(raw_value=lv['value'],raw_unit=raw_unit(name,lv['read_at']),value=ml_per_min(name,lv['read_at'],lv['value']))
             extras[name]=item
-        return {'revision':'1.2.75','now':iso(now),'timezone':'America/Vancouver','tags':result,'collector':state,
+        return {'revision':'1.2.76','now':iso(now),'timezone':'America/Vancouver','tags':result,'collector':state,
                 'data_age_seconds':min(ages) if ages else None,'extras':extras,'live':bool(live)}
     finally: db.close()
 
@@ -625,7 +625,7 @@ def appdb():
         conn.close()
 
 def migrate_alarms(conn):
-    """Rev 1.2.75: all alarms are auto-acknowledged and their messages carry no PLC address or tag name."""
+    """Rev 1.2.76: all alarms are auto-acknowledged and their messages carry no PLC address or tag name."""
     conn.execute("UPDATE events SET state=CASE WHEN cleared_at IS NULL THEN 'acknowledged' ELSE 'closed' END,"
                  "actor=COALESCE(actor,?),ack_at=COALESCE(ack_at,stamp) WHERE state='open'",(AUTO_ACK_ACTOR,))
     if conn.execute("SELECT 1 FROM settings WHERE key='alarm_text_v2'").fetchone():return
@@ -948,7 +948,7 @@ def save_settings(conn,who,updated,old,action):
 def val_settings(data,old,used_products=()):
     """Validated copy of the settings with `data` applied. used_products: product keys that have purchases or
     tank counts (they cannot be deleted, only taken out of use)."""
-    if isinstance(data,dict):data={k:v for k,v in data.items() if k not in LEGACY_PRODUCT_KEYS}   # sent by a page loaded before 1.2.75
+    if isinstance(data,dict):data={k:v for k,v in data.items() if k not in LEGACY_PRODUCT_KEYS}   # sent by a page loaded before 1.2.76
     if not isinstance(data,dict) or set(data)-set(DEFAULTS):raise ValueError('Unknown setting')
     new=dict(old);new.update(data)
     for key in ('ph_low','ph_high'):
@@ -2331,7 +2331,7 @@ def pump_rows(start,end,zone,date_range):
 GAL_L=3.785411784
 DOSING_TAG_CHOICES={'Coag_Pump_Run':'Coagulant dosing pump','Floc_Pump_Rate':'Flocculant dosing pump',
                     'Caustic_Pump_Run':'Caustic dosing pump','Acid_Pump_Run':'Acid dosing pump'}
-# Settings saved before 1.2.75 (one key per product); read once to build the product list.
+# Settings saved before 1.2.76 (one key per product); read once to build the product list.
 LEGACY_PRODUCT_KEYS=('chemical_prices','stock_low_coag_l','stock_low_floc_l','stock_low_caustic_l','stock_low_sa93_l')
 LB_KG=0.45359237
 # Plant information 11/25/2026: the caustic pump doses NEUTRO 5045 (FNEUT5045-Bulk), the acid pump SA-93;
@@ -2371,7 +2371,7 @@ PRODUCT_MAX=30
 _PRODUCT_KEY=re.compile(r'^[a-z0-9_]{1,24}$')
 
 def default_products(legacy=None):
-    """The original four products, with the low-stock levels and prices saved before 1.2.75 (legacy settings)."""
+    """The original four products, with the low-stock levels and prices saved before 1.2.76 (legacy settings)."""
     legacy=legacy or {};prices=legacy.get('chemical_prices') or {};out=[]
     for p in _DEFAULT_PRODUCTS:
         p=dict(p);low=legacy.get(f"stock_low_{p['key']}_l")
@@ -3037,11 +3037,13 @@ def scheduler():
                     jobs.append((f"caldue:{key}:{c['last_id']}:{c['state']}",f"Wastewater calibration reminder: {c['label']} {when}",
                         f"{c['label']} calibration {when}.\nLast calibrated: {c['last']} by {c['last_by']}\nDue: {c['due']} "
                         f"(every {c['every_days']} days)\n\nLog the new calibration and certificate on the dashboard Audit page.",None))
-        if cfg['daily_enabled'] and hhmm==cfg['daily_time']:jobs.append(report_job('daily',now,cfg))
-        if cfg['weekly_enabled'] and weekday==cfg['weekly_day'] and hhmm==cfg['weekly_time']:jobs.append(report_job('weekly',now,cfg))
-        if now.day==cfg['monthly_day'] and hhmm==cfg['monthly_time']:
-            if cfg['monthly_enabled']:jobs.append(report_job('monthly',now,cfg))
-            if cfg['quarterly_enabled'] and now.month in (1,4,7,10):jobs.append(report_job('quarterly',now,cfg))
+        # Reports: from the set time until REPORT_CATCHUP_H hours later, until sent. A missed minute (server restart or
+        # update, a slow run) or a failed send is retried, a few times, instead of losing that day's report.
+        for kind,on,at in (('daily',cfg['daily_enabled'],cfg['daily_time']),
+                           ('weekly',cfg['weekly_enabled'] and weekday==cfg['weekly_day'],cfg['weekly_time']),
+                           ('monthly',cfg['monthly_enabled'] and now.day==cfg['monthly_day'],cfg['monthly_time']),
+                           ('quarterly',cfg['quarterly_enabled'] and now.day==cfg['monthly_day'] and now.month in (1,4,7,10),cfg['monthly_time'])):
+            if on and report_due(conn,report_key(kind,now),now,at):jobs.append(report_job(kind,now,cfg))
         for key,subject,body,build,*rest in jobs:
             alarm=rest[0] if rest else None;reading=rest[1] if len(rest)>1 else ''
             if alarm in shelved:continue   # shelved: no email or text while the shelf lasts (sent later if still active)
@@ -3153,6 +3155,26 @@ def send_text(via,body,to,cfg):
     return 'Twilio'
 
 # ---------------------------------------------------------------- report emails (scheduled and Send report now)
+REPORT_CATCHUP_H=6     # a scheduled report not sent at its time is still sent up to this many hours later
+REPORT_TRIES=3         # failed sends of one scheduled report before giving up (each is in the Audit log)
+def report_key(kind,now):
+    """The delivery key of the scheduled report of this kind due at `now` (one per day, week, month or quarter)."""
+    today=now.date()
+    if kind=='daily':return f'daily:{today}'
+    if kind=='weekly':return f'weekly:{today-timedelta(days=today.weekday()+7)}'
+    if kind=='monthly':return f'monthly:{now:%Y-%m}'
+    first=date(today.year,(today.month-1)//3*3+1,1)
+    return f'quarterly:{quarter_label((first-timedelta(days=80)).replace(day=1))}'
+
+def report_due(conn,key,now,at):
+    """The report `key` set for `at` (HH:MM) today is due: its time has come, less than REPORT_CATCHUP_H hours ago,
+    it was not sent yet and fewer than REPORT_TRIES sends failed."""
+    h,m=map(int,at.split(':'));start=now.replace(hour=h,minute=m,second=0,microsecond=0)
+    if not start<=now<start+timedelta(hours=REPORT_CATCHUP_H):return False
+    if conn.execute('SELECT 1 FROM delivery WHERE key=?',(key,)).fetchone():return False
+    failed=conn.execute("SELECT COUNT(*) FROM audit WHERE action='Email failed' AND (detail=? OR detail LIKE ?)",(key,key+' %')).fetchone()[0]
+    return failed<REPORT_TRIES
+
 def report_job(kind,now,cfg):
     """(delivery key, subject, body, attachment builder) of the report for the last complete day, week (Mon–Sun),
     month or quarter before `now` (Vancouver)."""

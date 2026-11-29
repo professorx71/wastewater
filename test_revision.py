@@ -38,7 +38,7 @@ class RevisionTests(unittest.TestCase):
 
     def test_mapping_and_summary(self):
         s=web.summary()
-        assert s['revision']=='1.2.75'
+        assert s['revision']=='1.2.76'
         tags={r['name']:r for r in s['tags']}
         self.assertAlmostEqual(tags['FLOW_RATE']['value'],0.030656*3.78541,places=6)
         self.assertEqual(tags['pH_Reading']['status'],'current')
@@ -659,6 +659,30 @@ class RevisionTests(unittest.TestCase):
         self.assertIn('Wastewater calibration reminder: EQ tank height (level) sensor is OVERDUE',subjects)
         self.assertEqual(len([s for s in subjects if 'calibration reminder' in s]),2)   # once each
 
+    def test_scheduled_report_catches_up_after_a_missed_minute(self):
+        tz=web.ZoneInfo('America/Vancouver');at=lambda h,m:datetime(2026,11,28,h,m,tzinfo=tz)
+        self.assertEqual(web.report_key('daily',at(8,0)),'daily:2026-11-28')
+        self.assertEqual(web.report_key('weekly',at(8,0)),web.report_job('weekly',at(8,0),dict(web.DEFAULTS))[0])
+        self.assertEqual(web.report_key('quarterly',datetime(2026,10,1,8,0,tzinfo=tz)),'quarterly:2026 Q3 (Jul-Sep)')
+        with web.appdb() as db:
+            due=lambda now:web.report_due(db,'daily:2026-11-28',now,'08:00')
+            self.assertEqual([due(at(7,59)),due(at(8,0)),due(at(8,37)),due(at(13,59)),due(at(14,0))],[False,True,True,True,False])
+            for _ in range(3):web.audit(db,'system','Email failed','daily:2026-11-28 SMTPException')
+            self.assertFalse(due(at(8,40)))                     # gives up after 3 failed sends
+            self.assertTrue(web.report_due(db,'daily:2026-11-29',at(8,40).replace(day=29),'08:00'))
+            db.execute("INSERT INTO delivery(key,stamp,outcome) VALUES ('daily:2026-11-29','x','sent')")
+            self.assertFalse(web.report_due(db,'daily:2026-11-29',at(8,40).replace(day=29),'08:00'))   # sent once only
+            db.execute("DELETE FROM audit WHERE action='Email failed'");db.execute('DELETE FROM delivery')
+        # the scheduler sends a report whose minute was missed, once
+        web.EMAIL_CFG=Path(self.tmp.name)/'fake-email.json'
+        web.EMAIL_CFG.write_text(json.dumps({'host':'example.invalid','sender':'t@example.com','username':'u','password':'p'}))
+        earlier=(datetime.now(tz)-timedelta(minutes=20)).strftime('%H:%M')
+        self._set(recipients=['t@example.com'],daily_enabled=True,daily_time=earlier)
+        with patch.object(web,'send_mail') as mail:
+            web.scheduler();web.scheduler()
+        daily=[c for c in mail.call_args_list if c.args[1].startswith('Wastewater Daily Report')]
+        if datetime.now(tz).strftime('%H:%M')>earlier:self.assertEqual(len(daily),1)   # not across midnight
+
     def test_alarm_notifications_panel(self):
         web.EMAIL_CFG=Path(self.tmp.name)/'fake-email.json'
         web.EMAIL_CFG.write_text(json.dumps({'host':'mail.example.com','port':465,'sender':'t@example.com','username':'u','password':'p'}))
@@ -986,13 +1010,13 @@ class RevisionTests(unittest.TestCase):
         self.assertEqual(self.call('GET','/api/export','admin','admin-pass',query='tag=consumption&year=1999')[0],400)
         with web.appdb() as db:   # prices: validated, unknown products refused
             cfg=web.settings(db);items=cfg['chemical_products']
-            self.assertEqual(web.products(cfg)['caustic']['price'],500.0)   # price saved before 1.2.75 carried over
+            self.assertEqual(web.products(cfg)['caustic']['price'],500.0)   # price saved before 1.2.76 carried over
             bad=lambda **kw:[dict(items[0],**kw)]+items[1:]
             for b in (bad(prices=[{'from':'2026-01-01','price':-1}]),bad(prices=[{'from':'not a date','price':5}]),
                       bad(prices=[{'from':'2026-01-01','price':5},{'from':'2026-01-01','price':6}]),bad(container_l=0),bad(name=''),bad(key='Bad Key'),bad(tag='FLOW_RATE'),bad(lead_days=1.5),
                       bad(tag='Floc_Pump_Rate'),[]):   # Floc_Pump_Rate already measures the flocculant
                 with self.assertRaises(ValueError):web.val_settings({'chemical_products':b},cfg)
-            # an old page sending the pre-1.2.75 keys is not refused (they are ignored)
+            # an old page sending the pre-1.2.76 keys is not refused (they are ignored)
             web.val_settings({'chemical_prices':{'floc':42.5},'stock_low_coag_l':3},cfg)
             # caustic has tank counts: it cannot be deleted, only taken out of use; sa93 has entries too
             with self.assertRaises(ValueError):web.val_settings({'chemical_products':items[1:]},cfg,{'caustic'})
